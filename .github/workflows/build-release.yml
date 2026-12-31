@@ -132,19 +132,21 @@ jobs:
           df -h /
 
       - name: Install build dependencies
+        # 精简依赖：上一轮全量列表 apt 装了 88 分钟。runner 已预装
+        # build-essential/git/python3/curl 等，这里只补 OpenWrt host
+        # prereq 真正需要的，并关掉 recommends 减少下载量。
         run: |
           sudo apt-get update
-          sudo apt-get install -y ack antlr3 asciidoc autoconf automake autopoint \
-            binutils bison build-essential bzip2 ccache clang cmake cpio curl \
-            device-tree-compiler ecj fastjar flex gawk gettext gcc-multilib \
-            g++-multilib git gnutls-dev gperf haveged help2man intltool \
-            lib32gcc-s1 libc6-dev-i386 libelf-dev libglib2.0-dev libgmp3-dev \
-            libltdl-dev libmpc-dev libmpfr-dev libncurses-dev libpython3-dev \
-            libreadline-dev libssl-dev libtool libyaml-dev libz-dev lld llvm \
-            lrzsz mkisofs msmtp nano ninja-build p7zip p7zip-full patch pkgconf \
-            python3 python3-pip python3-ply python3-docutils python3-pyelftools \
-            qemu-utils re2c rsync scons squashfs-tools subversion swig texinfo \
-            uglifyjs upx-ucl unzip vim wget xmlto xxd zlib1g-dev zstd file
+          sudo apt-get install -y --no-install-recommends \
+            ack antlr3 asciidoc autoconf automake autopoint binutils bison \
+            bzip2 ccache cmake cpio device-tree-compiler flex gawk gettext \
+            gcc-multilib g++-multilib gnutls-dev gperf haveged help2man \
+            intltool lib32gcc-s1 libc6-dev-i386 libelf-dev libglib2.0-dev \
+            libgmp3-dev libltdl-dev libmpc-dev libmpfr-dev libncurses-dev \
+            libpython3-dev libreadline-dev libssl-dev libtool libyaml-dev \
+            libz-dev ninja-build patch pkgconf python3-ply python3-docutils \
+            python3-pyelftools python3-setuptools re2c rsync squashfs-tools \
+            swig texinfo unzip wget xxd zlib1g-dev zstd file
 
       - name: Checkout bcm685xx-immortalwrt
         uses: actions/checkout@v4
@@ -152,6 +154,16 @@ jobs:
           repository: crysister/bcm685xx-immortalwrt
           ref: master
           path: immortalwrt
+
+      - name: Cache ccache and downloads
+        uses: actions/cache@v4
+        with:
+          path: |
+            immortalwrt/.ccache
+            immortalwrt/dl
+          key: hg5382a3-${{ hashFiles('immortalwrt/configs/fiberhome-hg5382a3.config') }}-${{ github.run_id }}
+          restore-keys: |
+            hg5382a3-
 
       - name: Configure feeds and HG5382A3 config
         working-directory: immortalwrt
@@ -163,10 +175,16 @@ jobs:
           cat feeds.conf
           ./scripts/feeds update -a
           ./scripts/feeds install -a
-          # 上游 configs/fiberhome-hg5382a3.config 有一行多个 CONFIG 用逗号分隔，
-          # 先拆成一行一个再 defconfig，避免 Kconfig 忽略这些选项。
-          tr ',' '\n' < configs/fiberhome-hg5382a3.config | sed 's/^[[:space:]]*//;s/[[:space:]]*$//' > .config
+          # 上游 config 本身就是一行一个 CONFIG，直接拷贝。
+          # 注意不能按逗号拆行：注释里有逗号，拆出的碎片会让 make 报
+          # ".config:NN: *** missing separator"（上一轮就是这么挂的）。
+          cp configs/fiberhome-hg5382a3.config .config
+          grep -vE '^(CONFIG_|# CONFIG_|#|$)' .config && echo 'WARN: unexpected .config lines above' || true
+          # 启用 ccache（缓存目录 immortalwrt/.ccache 由 actions/cache 持久化）
+          echo 'CONFIG_CCACHE=y' >> .config
           make defconfig
+          ccache -M 8G || true
+          ccache -s || true
           grep -E '^CONFIG_TARGET_bcmbca_generic_DEVICE_fiberhome_hg5382a3=y' .config
           grep -E '^CONFIG_PACKAGE_(luci|kmod-bcm6856-pon|kmod-bcm6856-sys)=' .config || true
 
@@ -178,6 +196,7 @@ jobs:
         working-directory: immortalwrt
         run: |
           make -j"$(nproc)" || make -j1 V=s
+          ccache -s || true
           df -h /
 
       - name: Collect firmware and packages
