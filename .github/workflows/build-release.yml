@@ -1,0 +1,252 @@
+name: Build HG5382A3 firmware and tools
+
+# 由 Muse 维护的构建仓库：把 crysister 的 bcm685xx 系列源码
+# 编译成 FiberHome HG5382A3 (BCM68560) 可用产物并发布到 Release。
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-release
+  cancel-in-progress: false
+
+jobs:
+  tools:
+    name: Rust tools (factory + migration-tools)
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - name: Install musl toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y musl-tools file
+
+      - name: Checkout bcm685xx-factory
+        uses: actions/checkout@v4
+        with:
+          repository: crysister/bcm685xx-factory
+          path: bcm685xx-factory
+
+      - name: Checkout bcm685xx-migration-tools
+        uses: actions/checkout@v4
+        with:
+          repository: crysister/bcm685xx-migration-tools
+          path: bcm685xx-migration-tools
+
+      - name: Install Rust (aarch64 musl)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-unknown-linux-musl
+
+      - name: Record upstream commits
+        run: |
+          mkdir -p dist
+          {
+            echo "bcm685xx-factory $(git -C bcm685xx-factory rev-parse HEAD)"
+            echo "bcm685xx-migration-tools $(git -C bcm685xx-migration-tools rev-parse HEAD)"
+          } > dist/upstream-tools.txt
+          cat dist/upstream-tools.txt
+
+      - name: Build bcm685xx-factory
+        working-directory: bcm685xx-factory
+        run: |
+          cargo test --release
+          cargo build --release --target aarch64-unknown-linux-musl
+          cp target/aarch64-unknown-linux-musl/release/bcm685xx-factory ../dist/bcm685xx-factory-aarch64
+          file ../dist/bcm685xx-factory-aarch64
+
+      - name: Build bcm685xx-migration-tools
+        working-directory: bcm685xx-migration-tools
+        run: |
+          cargo test --release
+          cargo build --release --target aarch64-unknown-linux-musl
+          cp target/aarch64-unknown-linux-musl/release/bcm685xx-migration-tools ../dist/bcm685xx-migration-tools-aarch64
+          file ../dist/bcm685xx-migration-tools-aarch64
+
+      - name: Checksums
+        working-directory: dist
+        run: sha256sum bcm685xx-factory-aarch64 bcm685xx-migration-tools-aarch64 > SHA256SUMS-tools.txt && cat SHA256SUMS-tools.txt
+
+      - name: Upload tools artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: tools
+          path: dist/
+          if-no-files-found: error
+
+  uboot:
+    name: U-Boot (fiberhome-hg5382a3)
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-aarch64-linux-gnu bc bison flex \
+            libssl-dev device-tree-compiler python3 python3-pyelftools \
+            swig libgnutls28-dev uuid-dev file
+
+      - name: Checkout bcm685xx-uboot
+        uses: actions/checkout@v4
+        with:
+          repository: crysister/bcm685xx-uboot
+          path: bcm685xx-uboot
+
+      - name: Build U-Boot for HG5382A3
+        working-directory: bcm685xx-uboot
+        env:
+          CROSS_COMPILE: aarch64-linux-gnu-
+        run: |
+          ./scripts/build-bcm685xx.sh fiberhome-hg5382a3
+          mkdir -p ../dist
+          cp output/fiberhome-hg5382a3/u-boot.bin ../dist/u-boot-hg5382a3.bin
+          if [ -f output/fiberhome-hg5382a3/u-boot.dtb ]; then
+            cp output/fiberhome-hg5382a3/u-boot.dtb ../dist/u-boot-hg5382a3.dtb
+          fi
+          echo "bcm685xx-uboot $(git rev-parse HEAD)" > ../dist/upstream-uboot.txt
+          file ../dist/u-boot-hg5382a3.bin
+          ls -lh ../dist/
+
+      - name: Checksums
+        working-directory: dist
+        run: sha256sum u-boot-hg5382a3.bin > SHA256SUMS-uboot.txt && cat SHA256SUMS-uboot.txt
+
+      - name: Upload U-Boot artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: uboot
+          path: dist/
+          if-no-files-found: error
+
+  firmware:
+    name: ImmortalWrt firmware (HG5382A3)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
+            /usr/local/share/boost "$AGENT_TOOLSDIRECTORY" || true
+          df -h /
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ack antlr3 asciidoc autoconf automake autopoint \
+            binutils bison build-essential bzip2 ccache clang cmake cpio curl \
+            device-tree-compiler ecj fastjar flex gawk gettext gcc-multilib \
+            g++-multilib git gnutls-dev gperf haveged help2man intltool \
+            lib32gcc-s1 libc6-dev-i386 libelf-dev libglib2.0-dev libgmp3-dev \
+            libltdl-dev libmpc-dev libmpfr-dev libncurses-dev libpython3-dev \
+            libreadline-dev libssl-dev libtool libyaml-dev libz-dev lld llvm \
+            lrzsz mkisofs msmtp nano ninja-build p7zip p7zip-full patch pkgconf \
+            python3 python3-pip python3-ply python3-docutils python3-pyelftools \
+            qemu-utils re2c rsync scons squashfs-tools subversion swig texinfo \
+            uglifyjs upx-ucl unzip vim wget xmlto xxd zlib1g-dev zstd file
+
+      - name: Checkout bcm685xx-immortalwrt
+        uses: actions/checkout@v4
+        with:
+          repository: crysister/bcm685xx-immortalwrt
+          ref: master
+          path: immortalwrt
+
+      - name: Configure feeds and HG5382A3 config
+        working-directory: immortalwrt
+        run: |
+          cp feeds.conf.default feeds.conf
+          if ! grep -q 'bcm685xx-packages' feeds.conf; then
+            echo 'src-git bcm685xx https://github.com/crysister/bcm685xx-packages.git;main' >> feeds.conf
+          fi
+          cat feeds.conf
+          ./scripts/feeds update -a
+          ./scripts/feeds install -a
+          # 上游 configs/fiberhome-hg5382a3.config 有一行多个 CONFIG 用逗号分隔，
+          # 先拆成一行一个再 defconfig，避免 Kconfig 忽略这些选项。
+          tr ',' '\n' < configs/fiberhome-hg5382a3.config | sed 's/^[[:space:]]*//;s/[[:space:]]*$//' > .config
+          make defconfig
+          grep -E '^CONFIG_TARGET_bcmbca_generic_DEVICE_fiberhome_hg5382a3=y' .config
+          grep -E '^CONFIG_PACKAGE_(luci|kmod-bcm6856-pon|kmod-bcm6856-sys)=' .config || true
+
+      - name: Download sources
+        working-directory: immortalwrt
+        run: make download -j"$(nproc)" || make download -j1 V=s
+
+      - name: Build firmware
+        working-directory: immortalwrt
+        run: |
+          make -j"$(nproc)" || make -j1 V=s
+          df -h /
+
+      - name: Collect firmware and packages
+        working-directory: immortalwrt
+        run: |
+          mkdir -p ../dist
+          echo "bcm685xx-immortalwrt $(git rev-parse HEAD)" > ../dist/upstream-firmware.txt
+          ls -lh bin/targets/bcmbca/generic/
+          cp bin/targets/bcmbca/generic/*sysupgrade.itb ../dist/ 2>/dev/null || true
+          cp bin/targets/bcmbca/generic/*initramfs*.itb ../dist/ 2>/dev/null || true
+          cp bin/targets/bcmbca/generic/*.buildinfo ../dist/ 2>/dev/null || true
+          cp bin/targets/bcmbca/generic/sha256sums ../dist/sha256sums-firmware.txt 2>/dev/null || true
+          if [ -d bin/packages/aarch64_cortex-a53/bcm685xx ]; then
+            tar -czf ../dist/bcm685xx-packages-aarch64_cortex-a53.tar.gz \
+              -C bin/packages/aarch64_cortex-a53 bcm685xx
+          fi
+          ls -lh ../dist/
+          ls ../dist/*sysupgrade.itb
+
+      - name: Upload firmware artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: firmware
+          path: dist/
+          if-no-files-found: error
+
+  release:
+    name: Publish GitHub Release
+    needs: [tools, uboot, firmware]
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: Prepare release notes and checksums
+        run: |
+          ls -lh artifacts/
+          cat artifacts/upstream-*.txt > upstream-commits.txt || true
+          cat upstream-commits.txt
+          (cd artifacts && sha256sum * > ../SHA256SUMS.txt) || true
+          mv SHA256SUMS.txt artifacts/ 2>/dev/null || true
+          {
+            echo "FiberHome HG5382A3 (BCM68560) 自动构建，由 Muse 维护的构建仓库发布。"
+            echo ""
+            echo "## 内容"
+            echo "- ImmortalWrt 固件：\`*-squashfs-sysupgrade.itb\`（正式刷机）、\`*-initramfs-recovery.itb\`（内存恢复）"
+            echo "- \`u-boot-hg5382a3.bin\`：HG5382A3 专用 U-Boot"
+            echo "- \`bcm685xx-factory-aarch64\`、\`bcm685xx-migration-tools-aarch64\`：aarch64 静态工具"
+            echo "- \`bcm685xx-packages-aarch64_cortex-a53.tar.gz\`：bcm685xx feed 编出的软件包（已编入固件的也在里面）"
+            echo ""
+            echo "## 上游源码提交"
+            echo '```'
+            cat upstream-commits.txt
+            echo '```'
+            echo ""
+            echo "刷机前请先用 migration-tools 完整备份原厂分区，并确认型号确为 HG5382A3。"
+          } > release-notes.md
+          cat release-notes.md
+
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="build-$(date -u +%Y%m%d)-${{ github.run_number }}"
+          echo "Creating release $TAG"
+          gh release create "$TAG" artifacts/* \
+            --repo "${{ github.repository }}" \
+            --title "HG5382A3 build $TAG" \
+            --notes-file release-notes.md
