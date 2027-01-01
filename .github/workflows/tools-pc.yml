@@ -3,6 +3,8 @@ name: Build PC tools (Windows + x86_64 Linux)
 # 只编电脑端工具：bcm685xx-factory 与 bcm685xx-migration-tools 的
 # Windows .exe 版和 x86_64 Linux 版，供刷机时在电脑上离线生成
 # factory.bin、跑 UDP 救砖客户端。手动触发，不重编固件。
+# Windows 版用 MSVC 工具链在 windows runner 上编（mingw 版在部分
+# 机器上启动即 0xc0000005 崩溃，2027-01-01 实测）。
 on:
   workflow_dispatch:
 
@@ -14,14 +16,14 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  tools-pc:
-    name: PC tools (factory + migration-tools)
+  tools-linux:
+    name: PC tools (x86_64 Linux)
     runs-on: ubuntu-24.04
     steps:
-      - name: Install toolchains
+      - name: Install musl toolchain
         run: |
           sudo apt-get update
-          sudo apt-get install -y musl-tools gcc-mingw-w64-x86-64 file
+          sudo apt-get install -y musl-tools file
 
       - name: Checkout bcm685xx-factory
         uses: actions/checkout@v4
@@ -35,18 +37,10 @@ jobs:
           repository: crysister/bcm685xx-migration-tools
           path: bcm685xx-migration-tools
 
-      - name: Install Rust (x86_64 musl + windows-gnu)
+      - name: Install Rust (x86_64 musl)
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: x86_64-unknown-linux-musl, x86_64-pc-windows-gnu
-
-      - name: Configure mingw linker
-        run: |
-          mkdir -p ~/.cargo
-          cat >> ~/.cargo/config.toml <<'EOF'
-          [target.x86_64-pc-windows-gnu]
-          linker = "x86_64-w64-mingw32-gcc"
-          EOF
+          targets: x86_64-unknown-linux-musl
 
       - name: Record upstream commits
         run: |
@@ -57,33 +51,99 @@ jobs:
           } > dist/upstream-tools-pc.txt
           cat dist/upstream-tools-pc.txt
 
-      - name: Build bcm685xx-factory (x86_64 Linux + Windows)
+      - name: Build bcm685xx-factory (x86_64 Linux)
         working-directory: bcm685xx-factory
         run: |
           cargo test --release
           cargo build --release --target x86_64-unknown-linux-musl
-          cargo build --release --target x86_64-pc-windows-gnu
           cp target/x86_64-unknown-linux-musl/release/bcm685xx-factory ../dist/bcm685xx-factory-x86_64-linux
-          cp target/x86_64-pc-windows-gnu/release/bcm685xx-factory.exe ../dist/bcm685xx-factory.exe
-          file ../dist/bcm685xx-factory-x86_64-linux ../dist/bcm685xx-factory.exe
+          file ../dist/bcm685xx-factory-x86_64-linux
 
-      - name: Build bcm685xx-migration-tools (x86_64 Linux + Windows)
+      - name: Build bcm685xx-migration-tools (x86_64 Linux)
         working-directory: bcm685xx-migration-tools
         run: |
           cargo test --release
           cargo build --release --target x86_64-unknown-linux-musl
-          cargo build --release --target x86_64-pc-windows-gnu
           cp target/x86_64-unknown-linux-musl/release/bcm685xx-migration-tools ../dist/bcm685xx-migration-tools-x86_64-linux
-          cp target/x86_64-pc-windows-gnu/release/bcm685xx-migration-tools.exe ../dist/bcm685xx-migration-tools.exe
-          file ../dist/bcm685xx-migration-tools-x86_64-linux ../dist/bcm685xx-migration-tools.exe
+          file ../dist/bcm685xx-migration-tools-x86_64-linux
 
-      - name: Checksums
-        working-directory: dist
+      - name: Upload Linux tools artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: tools-linux
+          path: dist/
+          if-no-files-found: error
+
+  tools-windows:
+    name: PC tools (Windows MSVC)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout bcm685xx-factory
+        uses: actions/checkout@v4
+        with:
+          repository: crysister/bcm685xx-factory
+          path: bcm685xx-factory
+
+      - name: Checkout bcm685xx-migration-tools
+        uses: actions/checkout@v4
+        with:
+          repository: crysister/bcm685xx-migration-tools
+          path: bcm685xx-migration-tools
+
+      - name: Install Rust (x86_64 MSVC, static CRT)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - name: Build bcm685xx-factory (Windows)
+        working-directory: bcm685xx-factory
+        env:
+          RUSTFLAGS: -C target-feature=+crt-static
         run: |
+          cargo test --release
+          cargo build --release --target x86_64-pc-windows-msvc
+          New-Item -ItemType Directory -Force ../dist | Out-Null
+          Copy-Item target/x86_64-pc-windows-msvc/release/bcm685xx-factory.exe ../dist/bcm685xx-factory.exe
+          ../dist/bcm685xx-factory.exe --help
+
+      - name: Build bcm685xx-migration-tools (Windows)
+        working-directory: bcm685xx-migration-tools
+        env:
+          RUSTFLAGS: -C target-feature=+crt-static
+        run: |
+          cargo test --release
+          cargo build --release --target x86_64-pc-windows-msvc
+          Copy-Item target/x86_64-pc-windows-msvc/release/bcm685xx-migration-tools.exe ../dist/bcm685xx-migration-tools.exe
+          ../dist/bcm685xx-migration-tools.exe --help
+
+      - name: Upload Windows tools artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: tools-windows
+          path: dist/
+          if-no-files-found: error
+
+  release:
+    name: Publish PC tools Release
+    needs: [tools-linux, tools-windows]
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Download artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Merge and checksum
+        run: |
+          mkdir -p dist
+          cp artifacts/tools-linux/* dist/
+          cp artifacts/tools-windows/* dist/
+          cd dist
           sha256sum bcm685xx-factory.exe bcm685xx-migration-tools.exe \
             bcm685xx-factory-x86_64-linux bcm685xx-migration-tools-x86_64-linux \
             > SHA256SUMS-tools-pc.txt
           cat SHA256SUMS-tools-pc.txt
+          ls -l
 
       - name: Publish Release
         env:
@@ -92,6 +152,7 @@ jobs:
           tag="tools-pc-$(date -u +%Y%m%d)-${{ github.run_number }}"
           {
             echo "电脑端工具（Windows .exe + x86_64 Linux），由 Muse 维护的构建仓库发布。"
+            echo "Windows 版为 MSVC 静态链接构建。"
             echo
             echo "- \`bcm685xx-factory.exe\` / \`bcm685xx-factory-x86_64-linux\`：在电脑上离线生成 factory.bin"
             echo "- \`bcm685xx-migration-tools.exe\` / \`bcm685xx-migration-tools-x86_64-linux\`：电脑端 UDP 救砖客户端等"
