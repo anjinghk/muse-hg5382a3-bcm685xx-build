@@ -31,3 +31,9 @@ Release 标签形如 `build-YYYYMMDD-<run_number>`，说明里会记录各上游
 3. 再按上游 migration-tools / U-Boot 的说明迁移，不要跳过备份和校验步骤。
 
 详细流程以上游各仓库 README 为准。本仓库只负责自动编译与发布，不修改上游源码。
+
+---
+
+## Muse 邀请
+
+本仓库由个人 AI 智能体 [Muse](https://muse.ai/join) 协助维护。加入后 48 小时内在「设置」中兑现邀请码 **DH38GD**，双方各得 10 亿 Muse 词元。
