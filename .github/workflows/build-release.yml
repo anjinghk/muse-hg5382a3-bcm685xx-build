@@ -18,7 +18,7 @@ concurrency:
 
 jobs:
   tools:
-    name: Rust tools (factory + migration-tools)
+    name: Rust tools (migration-tools aarch64)
     runs-on: ubuntu-24.04-arm
     steps:
       - name: Install musl toolchain
@@ -26,11 +26,6 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y musl-tools file
 
-      - name: Checkout bcm685xx-factory
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          repository: crysister/bcm685xx-factory
-          path: bcm685xx-factory
 
       - name: Checkout bcm685xx-migration-tools
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -47,18 +42,10 @@ jobs:
         run: |
           mkdir -p dist
           {
-            echo "bcm685xx-factory $(git -C bcm685xx-factory rev-parse HEAD)"
             echo "bcm685xx-migration-tools $(git -C bcm685xx-migration-tools rev-parse HEAD)"
           } > dist/upstream-tools.txt
           cat dist/upstream-tools.txt
 
-      - name: Build bcm685xx-factory
-        working-directory: bcm685xx-factory
-        run: |
-          cargo test --release
-          cargo build --release --target aarch64-unknown-linux-musl
-          cp target/aarch64-unknown-linux-musl/release/bcm685xx-factory ../dist/bcm685xx-factory-aarch64
-          file ../dist/bcm685xx-factory-aarch64
 
       - name: Build bcm685xx-migration-tools
         working-directory: bcm685xx-migration-tools
@@ -70,7 +57,7 @@ jobs:
 
       - name: Checksums
         working-directory: dist
-        run: sha256sum bcm685xx-factory-aarch64 bcm685xx-migration-tools-aarch64 > SHA256SUMS-tools.txt && cat SHA256SUMS-tools.txt
+        run: sha256sum bcm685xx-migration-tools-aarch64 > SHA256SUMS-tools.txt && cat SHA256SUMS-tools.txt
 
       - name: Upload tools artifact
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -201,7 +188,7 @@ jobs:
           ccache -s || true
           df -h /
 
-      - name: Collect firmware and packages
+      - name: Collect firmware
         working-directory: immortalwrt
         run: |
           mkdir -p ../dist
@@ -211,10 +198,6 @@ jobs:
           cp bin/targets/bcmbca/generic/*initramfs*.itb ../dist/ 2>/dev/null || true
           cp bin/targets/bcmbca/generic/*.buildinfo ../dist/ 2>/dev/null || true
           cp bin/targets/bcmbca/generic/sha256sums ../dist/sha256sums-firmware.txt 2>/dev/null || true
-          if [ -d bin/packages/aarch64_cortex-a53/bcm685xx ]; then
-            tar -czf ../dist/bcm685xx-packages-aarch64_cortex-a53.tar.gz \
-              -C bin/packages/aarch64_cortex-a53 bcm685xx
-          fi
           ls -lh ../dist/
           ls ../dist/*sysupgrade.itb
 
@@ -251,8 +234,7 @@ jobs:
             echo "## 内容"
             echo "- ImmortalWrt 固件：\`*-squashfs-sysupgrade.itb\`（正式刷机）、\`*-initramfs-recovery.itb\`（内存恢复）"
             echo "- \`u-boot-hg5382a3.bin\`：HG5382A3 专用 U-Boot"
-            echo "- \`bcm685xx-factory-aarch64\`、\`bcm685xx-migration-tools-aarch64\`：aarch64 静态工具"
-            echo "- \`bcm685xx-packages-aarch64_cortex-a53.tar.gz\`：bcm685xx feed 编出的软件包（已编入固件的也在里面）"
+            echo "- \`bcm685xx-migration-tools-aarch64\`：在光猫原厂系统里运行的迁移工具"
             echo ""
             echo "## 上游源码提交"
             echo '```'
