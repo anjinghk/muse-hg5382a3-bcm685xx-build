@@ -27,19 +27,19 @@ jobs:
           sudo apt-get install -y musl-tools file
 
       - name: Checkout bcm685xx-factory
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: crysister/bcm685xx-factory
           path: bcm685xx-factory
 
       - name: Checkout bcm685xx-migration-tools
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: crysister/bcm685xx-migration-tools
           path: bcm685xx-migration-tools
 
       - name: Install Rust (aarch64 musl)
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           targets: aarch64-unknown-linux-musl
 
@@ -73,7 +73,7 @@ jobs:
         run: sha256sum bcm685xx-factory-aarch64 bcm685xx-migration-tools-aarch64 > SHA256SUMS-tools.txt && cat SHA256SUMS-tools.txt
 
       - name: Upload tools artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: tools
           path: dist/
@@ -91,7 +91,7 @@ jobs:
             swig libgnutls28-dev uuid-dev file
 
       - name: Checkout bcm685xx-uboot
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: crysister/bcm685xx-uboot
           path: bcm685xx-uboot
@@ -116,7 +116,7 @@ jobs:
         run: sha256sum u-boot-hg5382a3.bin > SHA256SUMS-uboot.txt && cat SHA256SUMS-uboot.txt
 
       - name: Upload U-Boot artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: uboot
           path: dist/
@@ -151,14 +151,14 @@ jobs:
             swig texinfo unzip wget xxd zlib1g-dev zstd file
 
       - name: Checkout bcm685xx-immortalwrt
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: crysister/bcm685xx-immortalwrt
           ref: master
           path: immortalwrt
 
       - name: Cache ccache and downloads
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: |
             immortalwrt/.ccache
@@ -219,7 +219,7 @@ jobs:
           ls ../dist/*sysupgrade.itb
 
       - name: Upload firmware artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: firmware
           path: dist/
@@ -233,7 +233,7 @@ jobs:
       contents: write
     steps:
       - name: Download all artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           path: artifacts
           merge-multiple: true
