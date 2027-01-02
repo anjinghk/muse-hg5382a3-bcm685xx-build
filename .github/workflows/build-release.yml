@@ -50,8 +50,8 @@ jobs:
       - name: Build bcm685xx-migration-tools
         working-directory: bcm685xx-migration-tools
         run: |
-          cargo test --release
-          cargo build --release --target aarch64-unknown-linux-musl
+          cargo test --release --locked
+          cargo build --release --locked --target aarch64-unknown-linux-musl
           cp target/aarch64-unknown-linux-musl/release/bcm685xx-migration-tools ../dist/bcm685xx-migration-tools-aarch64
           file ../dist/bcm685xx-migration-tools-aarch64
 
@@ -91,16 +91,14 @@ jobs:
           ./scripts/build-bcm685xx.sh fiberhome-hg5382a3
           mkdir -p ../dist
           cp output/fiberhome-hg5382a3/u-boot.bin ../dist/u-boot-hg5382a3.bin
-          if [ -f output/fiberhome-hg5382a3/u-boot.dtb ]; then
-            cp output/fiberhome-hg5382a3/u-boot.dtb ../dist/u-boot-hg5382a3.dtb
-          fi
+          cp output/fiberhome-hg5382a3/u-boot.dtb ../dist/u-boot-hg5382a3.dtb
           echo "bcm685xx-uboot $(git rev-parse HEAD)" > ../dist/upstream-uboot.txt
           file ../dist/u-boot-hg5382a3.bin
           ls -lh ../dist/
 
       - name: Checksums
         working-directory: dist
-        run: sha256sum u-boot-hg5382a3.bin > SHA256SUMS-uboot.txt && cat SHA256SUMS-uboot.txt
+        run: sha256sum u-boot-hg5382a3.bin u-boot-hg5382a3.dtb > SHA256SUMS-uboot.txt && cat SHA256SUMS-uboot.txt
 
       - name: Upload U-Boot artifact
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -150,7 +148,7 @@ jobs:
           path: |
             immortalwrt/.ccache
             immortalwrt/dl
-          key: hg5382a3-${{ hashFiles('immortalwrt/configs/fiberhome-hg5382a3.config') }}-${{ github.run_id }}
+          key: hg5382a3-${{ hashFiles('immortalwrt/configs/fiberhome-hg5382a3.config') }}
           restore-keys: |
             hg5382a3-
 
@@ -171,7 +169,17 @@ jobs:
           grep -vE '^(CONFIG_|# CONFIG_|#|$)' .config && echo 'WARN: unexpected .config lines above' || true
           # 启用 ccache（缓存目录 immortalwrt/.ccache 由 actions/cache 持久化）
           echo 'CONFIG_CCACHE=y' >> .config
+          # 主路由用途补充包（上游 release.config 有、基线 config 无）：
+          # tproxy 透明代理、UPnP（BT 客户端）、终端流量/NAT 卸载统计
+          cat >> .config <<'EOF'
+          CONFIG_PACKAGE_kmod-nft-tproxy=y
+          CONFIG_PACKAGE_luci-app-upnp=y
+          CONFIG_PACKAGE_luci-app-bcm685xx-client-stats=y
+          EOF
           make defconfig
+          for sym in CONFIG_PACKAGE_kmod-nft-tproxy CONFIG_PACKAGE_luci-app-upnp CONFIG_PACKAGE_luci-app-bcm685xx-client-stats; do
+            grep -q "^${sym}=y" .config || { echo "::error::defconfig 后 ${sym} 丢失（上游改名或依赖不满足）"; exit 1; }
+          done
           ccache -M 8G || true
           ccache -s || true
           grep -E '^CONFIG_TARGET_bcmbca_generic_DEVICE_fiberhome_hg5382a3=y' .config
@@ -192,14 +200,19 @@ jobs:
         working-directory: immortalwrt
         run: |
           mkdir -p ../dist
-          echo "bcm685xx-immortalwrt $(git rev-parse HEAD)" > ../dist/upstream-firmware.txt
+          {
+            echo "bcm685xx-immortalwrt $(git rev-parse HEAD)"
+            echo "bcm685xx-packages $(git -C feeds/bcm685xx rev-parse HEAD)"
+          } > ../dist/upstream-firmware.txt
+          cat ../dist/upstream-firmware.txt
           ls -lh bin/targets/bcmbca/generic/
           cp bin/targets/bcmbca/generic/*sysupgrade.itb ../dist/ 2>/dev/null || true
           cp bin/targets/bcmbca/generic/*initramfs*.itb ../dist/ 2>/dev/null || true
           cp bin/targets/bcmbca/generic/*.buildinfo ../dist/ 2>/dev/null || true
           cp bin/targets/bcmbca/generic/sha256sums ../dist/sha256sums-firmware.txt 2>/dev/null || true
           ls -lh ../dist/
-          ls ../dist/*sysupgrade.itb
+          ls ../dist/*sysupgrade.itb || { echo '::error::缺少 sysupgrade.itb 产物'; exit 1; }
+          ls ../dist/*initramfs*.itb || { echo '::error::缺少 initramfs-recovery.itb 产物'; exit 1; }
 
       - name: Upload firmware artifact
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

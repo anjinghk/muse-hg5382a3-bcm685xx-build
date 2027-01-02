@@ -48,8 +48,8 @@ jobs:
       - name: Build bcm685xx-factory (x86_64 Linux)
         working-directory: bcm685xx-factory
         run: |
-          cargo test --release
-          cargo build --release --target x86_64-unknown-linux-musl
+          cargo test --release --locked
+          cargo build --release --locked --target x86_64-unknown-linux-musl
           cp target/x86_64-unknown-linux-musl/release/bcm685xx-factory ../dist/bcm685xx-factory-x86_64-linux
           file ../dist/bcm685xx-factory-x86_64-linux
 
@@ -82,8 +82,8 @@ jobs:
         env:
           RUSTFLAGS: -C target-feature=+crt-static
         run: |
-          cargo test --release
-          cargo build --release --target x86_64-pc-windows-msvc
+          cargo test --release --locked
+          cargo build --release --locked --target x86_64-pc-windows-msvc
           New-Item -ItemType Directory -Force ../dist | Out-Null
           Copy-Item target/x86_64-pc-windows-msvc/release/bcm685xx-factory.exe ../dist/bcm685xx-factory.exe
           ../dist/bcm685xx-factory.exe --help
