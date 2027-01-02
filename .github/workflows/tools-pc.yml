@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: tools-pc
@@ -127,6 +127,8 @@ jobs:
     name: Publish PC tools Release
     needs: [tools-linux, tools-windows]
     runs-on: ubuntu-24.04
+    permissions:
+      contents: write
     steps:
       - name: Download artifacts
         uses: actions/download-artifact@v4
