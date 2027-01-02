@@ -91,14 +91,14 @@ jobs:
           ./scripts/build-bcm685xx.sh fiberhome-hg5382a3
           mkdir -p ../dist
           cp output/fiberhome-hg5382a3/u-boot.bin ../dist/u-boot-hg5382a3.bin
-          cp output/fiberhome-hg5382a3/u-boot.dtb ../dist/u-boot-hg5382a3.dtb
+          cp output/fiberhome-hg5382a3/u-boot.dtb ../dist/u-boot-hg5382a3.dtb 2>/dev/null || echo 'no dtb artifact (OF_EMBED), skip'
           echo "bcm685xx-uboot $(git rev-parse HEAD)" > ../dist/upstream-uboot.txt
           file ../dist/u-boot-hg5382a3.bin
           ls -lh ../dist/
 
       - name: Checksums
         working-directory: dist
-        run: sha256sum u-boot-hg5382a3.bin u-boot-hg5382a3.dtb > SHA256SUMS-uboot.txt && cat SHA256SUMS-uboot.txt
+        run: sha256sum u-boot-hg5382a3.bin $(ls u-boot-hg5382a3.dtb 2>/dev/null) > SHA256SUMS-uboot.txt && cat SHA256SUMS-uboot.txt
 
       - name: Upload U-Boot artifact
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
